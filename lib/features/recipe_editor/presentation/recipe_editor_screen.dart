@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'dart:math' as math;
 
 import 'package:design_tokens/design_tokens.dart';
@@ -8,6 +10,7 @@ import 'package:go_router/go_router.dart';
 import 'package:recipe_domain/recipe_domain.dart';
 import 'package:uuid/uuid.dart';
 
+import '../../../core/store_prompts/store_prompts.dart';
 import '../../../app/chef_toast_service.dart';
 import '../../../app/providers.dart';
 import '../../../app/widgets/common_widgets.dart';
@@ -289,6 +292,8 @@ class _RecipeEditorScreenState extends ConsumerState<RecipeEditorScreen> {
     res.when(
       ok: (saved) {
         _dirty = false;
+        // A finished recipe saved is a good moment for the rating pop-up.
+        if (validation.isValid) unawaited(StorePrompts.instance?.happy());
         ChefToastService.show(
           title: validation.isValid ? 'Recipe saved' : 'Saved as a draft',
           description: validation.isValid ? null : validation.blockingErrors.map((e) => e.message).join(' '),

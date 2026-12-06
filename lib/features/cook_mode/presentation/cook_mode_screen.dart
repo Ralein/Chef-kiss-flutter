@@ -9,6 +9,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:recipe_domain/recipe_domain.dart';
 
+import '../../../core/store_prompts/store_prompts.dart';
 import '../../../app/audio_chime_service.dart';
 import '../../../app/chef_toast_service.dart';
 import '../../../app/providers.dart';
@@ -152,6 +153,8 @@ class _CookModeScreenState extends ConsumerState<CookModeScreen> {
   void _finish() {
     audioChime.playSuccessFanfare();
     setState(() => _finished = true);
+    // A finished dish is a good moment for the rating pop-up.
+    unawaited(StorePrompts.instance?.happy(delay: const Duration(seconds: 3)));
     if (_sessionId != null) _sessions.completeSession(_sessionId!);
     if (_autoRead) {
       final title = _recipe?.title ?? 'your dish';

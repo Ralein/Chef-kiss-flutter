@@ -8,10 +8,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:recipe_domain/recipe_domain.dart';
 
+import '../core/store_prompts/store_prompts.dart';
 import '../data/seed/starter_recipes.dart';
 import '../features/onboarding/application/onboarding.dart';
 import '../features/voice/read_aloud_controller.dart';
 import '../features/voice/spoken_text.dart';
+import 'app_info.dart';
 import 'audio_chime_service.dart';
 import 'chef_toast_service.dart';
 import 'providers.dart';
@@ -32,6 +34,16 @@ Future<void> bootstrapAndRun() async {
   unawaited(precacheSplashArt().whenComplete(binding.allowFirstFrame));
   final container = ProviderContainer();
   final logger = container.read(appLoggerProvider);
+  // The Play Store pop-ups: "a new update is available" on opening, and
+  // "hope you're enjoying Chef's Kiss" after a finished dish or a saved
+  // recipe. They take the app's own light or dark theme.
+  StorePrompts.instance ??= StorePrompts(
+    const StorePromptsConfig(
+      appName: AppInfo.appName,
+      androidPackage: 'com.chefskiss.chefs_kiss',
+      style: StorePromptStyle(image: 'assets/illustrations/splash_medallion.png'),
+    ),
+  )..navigatorKey = rootNavigatorKey;
   _installErrorHandlers(logger);
 
   // Keep voice preferences loaded so a finishing timer can check them
@@ -121,6 +133,9 @@ Future<int> retireSampleRecipes(RecipeRepository repo) async {
 /// Where the retired sample artwork lived.
 const _retiredArt = 'assets/illustrations/sketchbook_';
 
+/// The Play Store update check runs once per launch.
+bool _storeChecked = false;
+
 class ChefApp extends ConsumerWidget {
   const ChefApp({super.key});
 
@@ -133,6 +148,12 @@ class ChefApp extends ConsumerWidget {
     final deciding = !ref.watch(splashShownProvider) ||
         onboarded.isLoading ||
         (onboarded.valueOrNull == true && ref.watch(allRecipesProvider).isLoading);
+    // Once the kitchen is showing (not during the welcome tour): the update
+    // check, once per launch.
+    if (!deciding && onboarded.valueOrNull == true && !_storeChecked) {
+      _storeChecked = true;
+      unawaited(StorePrompts.instance?.checkOnOpen());
+    }
     return MaterialApp.router(
       title: 'Chef’s Kiss',
       debugShowCheckedModeBanner: false,

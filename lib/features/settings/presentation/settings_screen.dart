@@ -7,6 +7,7 @@ import 'package:recipe_domain/recipe_domain.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../../app/app_info.dart';
+import '../../../core/store_prompts/store_prompts.dart';
 import '../../../app/chef_toast_service.dart';
 import '../../../app/providers.dart';
 import '../../../app/widgets/common_widgets.dart';
@@ -635,6 +636,12 @@ class _AboutSection extends ConsumerWidget {
           'Contact ${AppInfo.developerFirstName}',
           () => emailDeveloper(context, subject: AppInfo.appName),
           subtitle: AppInfo.contactEmail,
+        ),
+        link(
+          LucideIcons.star,
+          'Rate ${AppInfo.appName}',
+          () => StorePrompts.instance?.openStore(),
+          subtitle: 'On Google Play',
         ),
         link(LucideIcons.shieldCheck, 'Privacy Policy', () => context.push('/privacy')),
         link(LucideIcons.scrollText, 'Terms of Use', () => context.push('/terms')),
