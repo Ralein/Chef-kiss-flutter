@@ -16,6 +16,7 @@ import '../../../app/providers.dart';
 import '../../../app/widgets/common_widgets.dart';
 import '../../../core/ai/ai_connection.dart';
 import '../../../core/media/photo_picker.dart';
+import '../services/social_links.dart';
 
 /// Creates an import job and opens its review screen. With [cookbookId],
 /// the recipe goes into that cookbook once it is saved.
@@ -172,15 +173,15 @@ class _AddRecipeSheet extends ConsumerWidget {
           option(
             icon: LucideIcons.link,
             tint: c.accentYolk,
-            title: 'Import from a website',
-            subtitle: 'Paste a link to any recipe page',
+            title: 'Import from a link',
+            subtitle: 'A recipe site, Instagram Reel or YouTube video',
             onTap: () => choose(_AddChoice.url),
           ),
           option(
             icon: LucideIcons.clipboardPaste,
             tint: c.macroCarbs,
             title: 'Paste recipe text',
-            subtitle: 'From notes, messages or email',
+            subtitle: 'From notes, messages or an AI chat',
             onTap: () => choose(_AddChoice.text),
           ),
           option(
@@ -229,10 +230,10 @@ Future<void> showUrlImportSheet(BuildContext context, WidgetRef ref) async {
     useRootNavigator: true,
     isScrollControlled: true,
     builder: (_) => const _TextEntrySheet(
-      title: 'Import from a website',
+      title: 'Import from a link',
       hint: 'https://…',
-      helper: 'Most recipe sites publish structured recipe data, which is read exactly. '
-          'For other pages, AI reads the page text.',
+      helper: 'Recipe sites are read exactly. For Reels, TikToks and YouTube videos, '
+          'the recipe is read from the caption.',
       kind: ImportSourceKind.url,
       keyboardType: TextInputType.url,
       maxLines: 1,
@@ -248,7 +249,7 @@ Future<void> showPasteTextSheet(BuildContext context, WidgetRef ref) async {
     isScrollControlled: true,
     builder: (_) => const _TextEntrySheet(
       title: 'Paste recipe text',
-      hint: 'Paste the title, ingredients and steps…',
+      hint: 'Paste the recipe, or a link to it…',
       helper: 'Works offline. With AI set up, messy text is cleaned up more accurately.',
       kind: ImportSourceKind.text,
       keyboardType: TextInputType.multiline,
@@ -297,6 +298,10 @@ class _TextEntrySheetState extends State<_TextEntrySheet> {
         setState(() => _error = 'Enter a full web address, starting with https://');
         return;
       }
+    } else if (SharedImport.from(value)?.url case final url?) {
+      // A link pasted here (a Reel, a recipe page) is imported as a link.
+      Navigator.of(context).pop(buildSource(ImportSourceKind.url, url: url.toString()));
+      return;
     } else if (value.length < 20) {
       setState(() => _error = 'Paste the whole recipe, including ingredients and steps.');
       return;

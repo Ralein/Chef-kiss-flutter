@@ -51,6 +51,9 @@ enum LegalDocument {
         paragraphs: [
           'When you import a recipe from a link, the app downloads that page straight from the website, as a '
               'browser would. Images you add by link are loaded from where they’re hosted.',
+          'For an Instagram, TikTok or YouTube link, the app reads only the post’s public caption (TikTok’s through '
+              'its link-preview service) and sends that text to Chef’s Kiss AI; the video itself is never downloaded. '
+              'Links and text you share to Chef’s Kiss from other apps are handled the same way.',
         ],
       ),
       (

@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
+import '../features/imports/presentation/share_intake.dart';
 import 'providers.dart';
 import 'widgets/kitchen_format.dart';
 
@@ -38,7 +39,7 @@ class AppShell extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final c = context.chefColors;
     final immersive = ref.watch(immersiveModeProvider);
-    return LayoutBuilder(builder: (context, constraints) {
+    return ShareIntake(child: LayoutBuilder(builder: (context, constraints) {
       if (constraints.maxWidth < compactBreakpoint) {
         return Scaffold(
           body: shell,
@@ -93,7 +94,7 @@ class AppShell extends ConsumerWidget {
           ],
         ),
       );
-    });
+    }));
   }
 }
 

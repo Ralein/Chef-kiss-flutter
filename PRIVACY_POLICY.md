@@ -43,6 +43,7 @@
 The app connects to third-party endpoints only when required for core user-requested functionality:
 - **AI Processing:** When using AI features, requests are sent via encrypted HTTPS to secure model endpoints.
 - **External Recipe Import:** When you choose to import a recipe from a URL you provide, the app fetches the public webpage HTML to extract schema data.
+- **Social Video Links:** For an Instagram, TikTok or YouTube link (pasted, or shared to the app from another app), the app reads only the post's public caption (TikTok's through its public link-preview service) and sends that text for AI extraction. Videos are never downloaded.
 
 We do not use any third-party advertising networks, profiling trackers, or data aggregators.
 

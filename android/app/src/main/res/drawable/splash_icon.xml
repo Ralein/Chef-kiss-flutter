@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 12+ splash icon. The system draws it 288 dp square, so the
+     medallion sits inset to 144 dp: the same size and place as the launch
+     background and the app's own loading screen, which take over without
+     a jump. -->
+<inset xmlns:android="http://schemas.android.com/apk/res/android"
+    android:drawable="@drawable/splash_medallion"
+    android:inset="25%" />

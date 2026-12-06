@@ -172,7 +172,7 @@ class _ScanScreenState extends ConsumerState<ScanScreen> {
                   typeLabel: switch (_mode) {
                     ScanMode.meal => 'Describe it instead',
                     ScanMode.ingredients => 'Type them instead',
-                    ScanMode.recipeCard => 'Type or paste it instead',
+                    ScanMode.recipeCard => 'Paste a link or the recipe',
                   },
                   onType: aiReady && !_busy ? _type : null,
                 ),
@@ -358,6 +358,7 @@ class _TipsCard extends StatelessWidget {
       ScanMode.recipeCard => [
           'Lay the page flat and fill the frame with the text.',
           'Avoid glare — tilt the page away from overhead lights.',
+          'From a Reel or YouTube video? Paste its link instead.',
         ],
     };
     return ChefCard(

@@ -328,7 +328,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
       icon: LucideIcons.link,
       tint: c.accentYolk,
       title: 'Bring recipes from the web',
-      body: 'Tap New recipe, then Import from a website, and paste the link.',
+      body: 'Tap New recipe, then Import from a link — a recipe site, Reel or YouTube video.',
     ),
     (
       icon: LucideIcons.chefHat,

@@ -60,8 +60,9 @@ const splashMinimum = Duration(seconds: 2);
 final splashShownProvider = StateProvider<bool>((ref) => false);
 
 /// The splash: the medallion where the system splash left it, the name
-/// fading in, and a line that fills over [splashMinimum] before the app
-/// takes over.
+/// and a line that fills over [splashMinimum] before the app takes over.
+/// Everything shows from the first frame, so the hand-over from the system
+/// splash is straight to the loading screen.
 class SplashView extends ConsumerStatefulWidget {
   const SplashView({super.key});
 
@@ -106,10 +107,7 @@ class _SplashViewState extends ConsumerState<SplashView> with SingleTickerProvid
               Center(
                 child: Transform.translate(
                   offset: const Offset(0, below + 14),
-                  child: Opacity(
-                    opacity: Curves.easeOut.transform(((v - 0.1) / 0.3).clamp(0.0, 1.0)),
-                    child: Text(AppInfo.appName, style: t.headlineSmall),
-                  ),
+                  child: Text(AppInfo.appName, style: t.headlineSmall),
                 ),
               ),
               Center(

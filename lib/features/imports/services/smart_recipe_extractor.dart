@@ -5,11 +5,13 @@ import 'package:app_contracts/app_contracts.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:http/http.dart' as http;
 import 'package:recipe_domain/recipe_domain.dart';
+import 'package:uuid/uuid.dart';
 
 import '../../../core/media/image_prep.dart';
 import 'ai_recipe_service.dart';
 import 'heuristic_recipe_extractor.dart';
 import 'json_ld_recipe_parser.dart';
+import 'social_links.dart';
 
 /// Downloads recipe web pages for import.
 class WebPageFetcher {
@@ -22,6 +24,9 @@ class WebPageFetcher {
       return const Result.err(ValidationFailure(message: 'Enter a full web address starting with https://'));
     }
     try {
+      // Keep this user agent: Instagram answers a browser's with a login
+      // page, but gives an app like this one the caption in its link-preview
+      // tags (see SocialLinks).
       final response = await _client.get(url, headers: const {
         'accept': 'text/html,application/xhtml+xml',
         'user-agent': "Mozilla/5.0 (compatible; ChefsKiss/1.0; +recipe-import)",
@@ -55,6 +60,7 @@ class WebPageFetcher {
 ///
 /// * pasted text — embedded JSON-LD (exact) → AI → offline heuristic parser
 /// * web URL — page JSON-LD (exact) → AI over the page text
+/// * Reel / TikTok / YouTube link — AI over the post's caption
 /// * photo — AI vision (required)
 /// * prompt — AI generation (required)
 class SmartRecipeExtractor implements DetailedRecipeExtractor {
@@ -137,8 +143,15 @@ class SmartRecipeExtractor implements DetailedRecipeExtractor {
       case ImportSourceKind.url:
         final url = Uri.tryParse((source.sourceUrl ?? source.rawText ?? '').trim());
         if (url == null) return const Result.err(ValidationFailure(message: 'That web address is not valid.'));
+        final platform = SocialLinks.platformOf(url);
+        if (platform != null && platform != SocialPlatform.aiChat) {
+          return _fromPost(url, platform, ai, profileId);
+        }
         final page = await _fetcher.fetch(url);
-        if (page.isFailure) return Result.err(page.error!);
+        if (page.isFailure) {
+          final error = page.error!;
+          return Result.err(platform == SocialPlatform.aiChat && error is! NetworkUnavailableFailure ? _chatUnreadable : error);
+        }
         final html = page.orNull!;
 
         final structured = _jsonLd.parse(html, profileId: profileId, sourceUrl: url.toString());
@@ -154,9 +167,13 @@ class SmartRecipeExtractor implements DetailedRecipeExtractor {
           ));
         }
         var text = JsonLdRecipeParser.htmlToText(html);
+        // A shared chat that only loads in a browser leaves an empty shell.
+        if (platform == SocialPlatform.aiChat && text.length < 200) return const Result.err(_chatUnreadable);
         final truncated = text.length > maxPageChars;
         if (truncated) text = text.substring(0, maxPageChars);
-        return (await ai.extractFromText(text)).map((d) => RecipeExtraction(
+        final read = await ai.extractFromText(text);
+        if (platform == SocialPlatform.aiChat && read.error is ValidationFailure) return const Result.err(_chatUnreadable);
+        return read.map((d) => RecipeExtraction(
               recipe: d.recipe.copyWith(profileId: profileId),
               confidence: (0.8 - 0.1 * d.warnings.length).clamp(0.4, 0.8),
               notes: [
@@ -196,6 +213,87 @@ class SmartRecipeExtractor implements DetailedRecipeExtractor {
               engine: 'heuristic',
             ));
     }
+  }
+
+  static const _chatUnreadable = ValidationFailure(
+    message: "That shared chat couldn't be read.",
+    recoveryAction: 'Copy the recipe from the chat and use “Paste recipe text”, or share the answer straight to Chef’s Kiss.',
+  );
+
+  static const _noRecipeInPost = ValidationFailure(
+    message: "This post's caption doesn't include the recipe.",
+    recoveryAction: 'Screenshot the recipe in the video and use “Scan a recipe”, or paste it with “Paste recipe text”.',
+  );
+
+  /// A Reel, TikTok or YouTube video: the recipe comes from its caption.
+  Future<Result<RecipeExtraction, AppFailure>> _fromPost(
+    Uri url,
+    SocialPlatform platform,
+    AiRecipeService? ai,
+    String profileId,
+  ) async {
+    final page = await _fetcher.fetch(SocialLinks.captionUrl(url, platform));
+    if (page.isFailure) {
+      final error = page.error!;
+      if (error is NetworkUnavailableFailure) return Result.err(error);
+      return const Result.err(ValidationFailure(
+        message: "That post couldn't be opened. It may be private or removed.",
+        recoveryAction: 'Screenshot the recipe and use “Scan a recipe”, or paste it with “Paste recipe text”.',
+      ));
+    }
+    final caption = SocialLinks.caption(platform, page.orNull!);
+    if (caption == null || !SocialLinks.hasSubstance(caption)) return const Result.err(_noRecipeInPost);
+
+    const readFromCaption = 'Read from the video’s caption — check amounts against the video.';
+    if (ai != null) {
+      final res = await ai.extractFromText('Caption of a cooking video:\n\n$caption');
+      if (res.isFailure) return Result.err(res.error is ValidationFailure ? _noRecipeInPost : res.error!);
+      final d = res.orNull!;
+      return Result.ok(RecipeExtraction(
+        recipe: _withSource(d.recipe.copyWith(profileId: profileId), url),
+        confidence: (0.75 - 0.1 * d.warnings.length).clamp(0.4, 0.75),
+        notes: [readFromCaption, ...d.warnings],
+        engine: 'ai',
+      ));
+    }
+    final local = await _heuristic.extractRecipe(
+      source: ImportSource(
+        id: const Uuid().v4(),
+        kind: ImportSourceKind.text,
+        rawText: caption,
+        sha256Checksum: '',
+        byteSize: caption.length,
+        createdAt: DateTime.now().toUtc().millisecondsSinceEpoch,
+      ),
+      profileId: profileId,
+    );
+    if (local.isFailure || local.orNull!.ingredients.isEmpty) return const Result.err(_noRecipeInPost);
+    final recipe = local.orNull!;
+    return Result.ok(RecipeExtraction(
+      recipe: _withSource(recipe, url),
+      confidence: _heuristicConfidence(recipe).clamp(0.0, 0.6),
+      notes: const [readFromCaption, 'Parsed offline — check that ingredients and steps were split correctly.'],
+      engine: 'heuristic',
+    ));
+  }
+
+  /// Notes the post the recipe came from, without share-tracking parameters.
+  static Recipe _withSource(Recipe recipe, Uri url) {
+    final query = {
+      for (final e in url.queryParameters.entries)
+        if (!RegExp(r'^(igsh|igshid|si|utm_.*|_r|_t|feature)$').hasMatch(e.key)) e.key: e.value,
+    };
+    final clean = (query.isEmpty ? url.replace(query: '') : url.replace(queryParameters: query)).toString().replaceFirst(RegExp(r'\?$'), '');
+    return recipe.copyWith(notes: [
+      ...recipe.notes,
+      RecipeNote(
+        id: const Uuid().v4(),
+        recipeId: recipe.id,
+        body: 'Source: $clean',
+        noteType: 'source',
+        position: recipe.notes.length + 1,
+      ),
+    ]);
   }
 
   static double _heuristicConfidence(Recipe r) {
