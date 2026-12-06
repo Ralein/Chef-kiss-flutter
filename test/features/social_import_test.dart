@@ -1,6 +1,5 @@
 import 'dart:convert';
 
-import 'package:app_contracts/app_contracts.dart';
 import 'package:chefs_kiss/core/ai/claude_client.dart';
 import 'package:chefs_kiss/features/imports/services/ai_recipe_service.dart';
 import 'package:chefs_kiss/features/imports/services/smart_recipe_extractor.dart';
