@@ -1,86 +1,57 @@
 # AI features: setup & operations
 
-Chef's Kiss uses **Claude (Anthropic)** for four features. Everything else in the app works fully offline.
+Chef's Kiss AI runs on **free, shared models through public keyless gateways**. There is no account, key,
+proxy or server to set up. Everything else in the app works fully offline.
 
 | Feature | Where | Model call |
 |---|---|---|
-| Food scan (meal → calories, macros, allergens) | Scan tab → Meal | Vision + structured output |
-| Ingredient scan (fridge/pantry → ingredients, ideas) | Scan tab → Ingredients | Vision + structured output |
-| Recipe from a photo / web page / messy text | Add recipe → Scan a recipe, Import | Vision or text + structured output |
-| Recipe generation | Add recipe → Create with AI | Text + structured output |
-| Nutrition gap-filling for unknown ingredients | Recipe → Nutrition → "Estimate the rest with AI" | Text + structured output |
+| Food scan (meal → calories, macros, allergens) | Scan tab → Meal | Vision + JSON |
+| Ingredient scan (fridge/pantry → ingredients, ideas) | Scan tab → Ingredients | Vision + JSON |
+| Recipe from a photo / web page / messy text | Add recipe → Scan a recipe, Import | Vision or text + JSON |
+| Recipe generation | Add recipe → Create with AI | Text + JSON |
+| Nutrition gap-filling for unknown ingredients | Recipe → Nutrition → "Estimate the rest with AI" | Text + JSON |
 
 Recipe nutrition itself is computed **offline** from a USDA-derived reference table
 (`packages/recipe_domain/lib/src/nutrition/food_catalog.dart`); AI only fills gaps when asked.
 
-## Connection modes
+## Gateway chain (`lib/core/ai/chef_kiss_ai.dart`)
 
-The app picks the first available mode at startup (`lib/core/ai/ai_connection.dart`):
+Same keyless chain as the VinR app (see VinR's `model.md`), checked 2026-12-12:
 
-1. **Proxy (recommended for production).** Build with
-   `--dart-define=CHEFS_KISS_AI_PROXY_URL=https://ai.example.com`. Requests go to your backend, which holds
-   the Anthropic API key. Users never see or enter a key.
-2. **Bring your own key.** If no proxy is configured, users can paste their own Anthropic API key in
-   *Settings → AI & Scanning*. The key is verified with `GET /v1/models/{model}` (costs no tokens) before it is
-   saved, and is stored in the OS keychain/keystore via `flutter_secure_storage`. In browsers the key lives in
-   browser storage — the UI says so.
-3. **Off.** AI features show a clear "Set up AI" card instead of failing or faking results.
+| # | Gateway | Base URL | Models | Photos | Notes |
+|---|---|---|---|---|---|
+| 1 | Kilo | `https://ai-gateway.kilo.ai/api/v1` | `nvidia/nemotron-3.5-super-vl:free`, `cohere/north-mini-code:free`, `reflection/beam-free`, `nvidia/nemotron-3.5-lightning:free` (photos: super-vl, `stealth/crouton-alpha`) | yes | ~200 requests/hour per internet address, counted in Settings. Gets `reasoning: {enabled: false}`. |
+| 2 | GrexLabs | `https://api.grexlabs.in/v1` | `moonshotai/kimi-k4:free`, `deepseek/deepseek-v4:free`, `zhipu/glm-5.3:free` | no (unverified) | Whole reply arrives at once (2–7 s). Accepts JSON mode. |
+| 3 | BlockRun | `https://blockrun.ai/api/v1` | `nvidia/nemotron-3-super-120b` | no (unverified) | Shared free capacity; thinks first (reasoning arrives in `reasoning_content`, not `content`). |
 
-### Build-time options
+Rules:
+- A busy (429) model rests 2 min; a failing / gone / wrong-shape model rests 1 min, and the next is tried.
+- A gateway that says its free allowance is used up (`PROMOTION_MODEL_LIMIT_REACHED`) rests as a whole for 10 min
+  (or longer if it says so): its other models would only say the same.
+- A gateway that can't be reached is skipped. It rests 2 min only if another gateway answered (so the phone is
+  online); if none can be reached the app says "out of reach" and nothing rests.
+- Photos go only to models that can see (Kilo's). Requests that are invalid for every model (too large, refused)
+  stop at once.
+- Structured answers are asked for in the prompt plus JSON mode; a model that rejects `response_format` is asked
+  again without it (`gateway_client.dart`). Every parsed value is re-validated client-side.
 
-| `--dart-define` | Default | Purpose |
-|---|---|---|
-| `CHEFS_KISS_AI_PROXY_URL` | *(empty)* | Base URL of your proxy. Enables proxy mode. |
-| `CHEFS_KISS_AI_PROXY_TOKEN` | *(empty)* | Sent as `Authorization: Bearer …` to the proxy. **Not a secret** — it ships in the app binary. Use it only to identify the build; do real auth per user. |
-| `CHEFS_KISS_AI_MODEL` | `claude-opus-5-5` | Model id. |
-| `CHEFS_KISS_ALLOW_USER_API_KEY` | `true` | Set `false` to hide the "bring your own key" option. |
+To re-check the free models, probe **one at a time with pauses**: parallel probing used up Kilo's quota in VinR.
 
-Example production build:
+## Privacy
 
-```bash
-flutter build ipa --release \
-  --dart-define=CHEFS_KISS_AI_PROXY_URL=https://ai.example.com \
-  --dart-define=CHEFS_KISS_ALLOW_USER_API_KEY=false
-```
+Only what the user explicitly analyzes is sent: the photo, an optional note, pasted text, a web page's text, or
+ingredient lines. Recipes, the food log and settings never leave the device. The free providers may log what they
+receive; the in-app legal screen and `PRIVACY_POLICY.md` say so and name the gateways.
 
-## Proxy contract
+---
 
-The client speaks the plain Claude Messages API, so a proxy is a thin pass-through. It must:
+## Legacy: Claude client (not wired in)
 
-- Accept `POST /v1/messages` (JSON body, up to ~12 MB — photos are sent as base64) and
-  `GET /v1/models/{model}` (connection check).
-- Inject `x-api-key` server-side. Forward `anthropic-version` and `anthropic-beta` unchanged
-  (the client uses `server-side-fallback-2026-07-01` for refusal fallbacks).
-- Allow responses up to **150 s** (the client timeout); recipe generation with adaptive thinking can take a while.
-- Authenticate users and rate-limit per user. Return `429` with `retry-after` when limiting; the client honors it.
+`lib/core/ai/claude_client.dart` (a raw Anthropic Messages API client) is still in the tree and tested, but
+`aiClientProvider` no longer uses it. The notes below describe it for anyone who wires a paid, no-logging
+provider back in.
 
-Minimal reference (Cloudflare Worker) — add your own user authentication before shipping:
-
-```js
-export default {
-  async fetch(req, env) {
-    const { pathname } = new URL(req.url);
-    const allowed = (req.method === 'POST' && pathname === '/v1/messages') ||
-                    (req.method === 'GET' && pathname.startsWith('/v1/models/'));
-    if (!allowed) return new Response('Not found', { status: 404 });
-    // TODO: verify the signed-in user here and apply per-user rate limits.
-    const headers = new Headers({
-      'content-type': 'application/json',
-      'x-api-key': env.ANTHROPIC_API_KEY,
-      'anthropic-version': req.headers.get('anthropic-version') ?? '2026-10-21',
-    });
-    const beta = req.headers.get('anthropic-beta');
-    if (beta) headers.set('anthropic-beta', beta);
-    return fetch(`https://api.anthropic.com${pathname}`, {
-      method: req.method,
-      headers,
-      body: req.method === 'POST' ? req.body : undefined,
-    });
-  },
-};
-```
-
-## How requests are made
+### How the Claude client makes requests
 
 `lib/core/ai/claude_client.dart` is a small raw-HTTP client (Dart has no official Anthropic SDK). It follows
 the SDKs' behavior:
@@ -101,13 +72,8 @@ the SDKs' behavior:
 Every request logs elapsed time, attempts and the `request-id` header (never prompts, photos or keys) through
 `AppLogger`, which redacts recipe content.
 
-## Privacy
 
-Only what the user explicitly analyzes is sent: the photo, an optional note, pasted text, a web page's text, or
-ingredient lines. Recipes, the food log and settings never leave the device. Make sure your privacy policy states
-that this content is processed by Anthropic.
-
-## Cost guidance
+### Claude cost guidance
 
 A meal photo at 1568 px is roughly ⌈1568/28⌉ × ⌈1176/28⌉ ≈ 2,350 image tokens plus prompt and output. At current
 Claude Opus 5.5 list prices that is on the order of a few US cents per scan — confirm against your usage dashboard

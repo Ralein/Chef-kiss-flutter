@@ -47,6 +47,17 @@ class GatewayConfig {
   }
 }
 
+/// The gateway's free allowance for this internet address is used up: every
+/// model on it answers 429 until it lifts, so trying another of its models is
+/// pointless (Kilo's keyless quota: `PROMOTION_MODEL_LIMIT_REACHED`).
+class GatewayQuotaFailure extends RateLimitedFailure {
+  const GatewayQuotaFailure({super.retryAfterSeconds})
+    : super(
+        message: 'The free AI allowance is used up for now.',
+        recoveryAction: 'Try again in a few minutes.',
+      );
+}
+
 /// A client for gateways that speak the OpenAI Chat Completions API — such
 /// as a self-hosted free-model gateway, Ollama or LM Studio.
 ///
@@ -55,6 +66,9 @@ class GatewayConfig {
 /// response headers, and 429 refusals, are passed to an [AiUsageMeter].
 class GatewayClient implements AiClient {
   static const _maxServerRequestedWait = Duration(seconds: 30);
+
+  /// A 429 body that means the whole gateway is out of free requests.
+  static final quotaPattern = RegExp(r'PROMOTION_MODEL_LIMIT|limit_reached|sign up for free', caseSensitive: false);
 
   final GatewayConfig config;
   final AiUsageMeter? meter;
@@ -312,6 +326,10 @@ class GatewayClient implements AiClient {
         return const ValidationFailure(
           message: 'That image is too large to analyze.',
           recoveryAction: 'Try a smaller photo or crop it closer to the food.',
+        );
+      case 429 when quotaPattern.hasMatch(utf8.decode(response.bodyBytes, allowMalformed: true)):
+        return GatewayQuotaFailure(
+          retryAfterSeconds: AiUsageMeter.retryAfterOf(response.headers, DateTime.now())?.inSeconds,
         );
       case 429:
         return RateLimitedFailure(

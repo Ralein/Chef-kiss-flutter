@@ -235,10 +235,59 @@ void main() {
       );
       final res = await ai.createStructured(system: 's', content: const [ClaudeText('t')], schema: const {});
       expect(res.error, isA<NetworkUnavailableFailure>());
-      expect(calls, 1, reason: 'offline is offline for every model');
+      expect(calls, ChefKissAi.gateways.length, reason: 'one try per gateway, not per model');
       online = true;
       final again = await ai.createStructured(system: 's', content: const [ClaudeText('t')], schema: const {});
       expect(again.isSuccess, isTrue, reason: 'back online, the first model is ready again');
+    });
+
+    test('Kilo out of free requests: GrexLabs answers, and Kilo rests as a whole', () async {
+      final urls = <String>[];
+      final meter = AiUsageMeter();
+      final ai = ChefKissAi(
+        meter: meter,
+        httpClient: MockClient((r) async {
+          urls.add(r.url.toString());
+          if (r.url.host == 'ai-gateway.kilo.ai') {
+            return http.Response('{"error":{"message":"PROMOTION_MODEL_LIMIT_REACHED"}}', 429);
+          }
+          final body = jsonDecode(r.body) as Map<String, dynamic>;
+          expect(body.containsKey('reasoning'), isFalse, reason: 'GrexLabs is not sent the Kilo-only switch');
+          return _chat('{"title": "Soup"}');
+        }),
+      );
+      final res = await ai.createStructured(system: 's', content: const [ClaudeText('t')], schema: const {});
+      expect(res.orNull!.json, {'title': 'Soup'});
+      expect(urls, [
+        'https://ai-gateway.kilo.ai/api/v1/chat/completions',
+        'https://api.grexlabs.in/v1/chat/completions',
+      ], reason: 'one quota refusal is enough to skip every Kilo model');
+      expect(meter.usage.usedThisHour, 1, reason: 'only Kilo requests count against its hourly allowance');
+
+      urls.clear();
+      await ai.createStructured(system: 's', content: const [ClaudeText('t')], schema: const {});
+      expect(urls.single, startsWith('https://api.grexlabs.in/'), reason: 'Kilo rests');
+    });
+
+    test('an unreachable gateway is skipped and rests once another answers', () async {
+      final hosts = <String>[];
+      final ai = ChefKissAi(
+        httpClient: MockClient((r) async {
+          hosts.add(r.url.host);
+          if (r.url.host == 'ai-gateway.kilo.ai') throw http.ClientException('dns');
+          if (r.url.host == 'api.grexlabs.in') return busy();
+          return _chat('{"ok": true}');
+        }),
+      );
+      final res = await ai.createStructured(system: 's', content: const [ClaudeText('t')], schema: const {});
+      expect(res.isSuccess, isTrue);
+      expect(hosts.first, 'ai-gateway.kilo.ai');
+      expect(hosts.last, 'blockrun.ai');
+      expect(hosts.where((h) => h == 'ai-gateway.kilo.ai'), hasLength(1));
+
+      hosts.clear();
+      await ai.createStructured(system: 's', content: const [ClaudeText('t')], schema: const {});
+      expect(hosts, isNot(contains('ai-gateway.kilo.ai')), reason: 'down while the phone is online: it rests');
     });
   });
 }

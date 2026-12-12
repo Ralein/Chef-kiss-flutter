@@ -30,7 +30,7 @@
 
 ### C. AI-Powered Recipe Extraction & Assistance
 - **What:** Recipe text, dish images, or URLs you explicitly submit for AI extraction or nutritional estimates.
-- **Purpose:** When you use AI features (such as scanning a recipe card, extracting a recipe from text/URL, or generating dish ideas), the necessary text or image is sent securely via encrypted HTTPS to our AI service provider (such as the Chef's Kiss AI Gateway / Anthropic Claude API) solely to process and return the recipe structure.
+- **Purpose:** When you use AI features (such as scanning a recipe card, extracting a recipe from text/URL, or generating dish ideas), the necessary text or image is sent securely via encrypted HTTPS to free, shared AI models reached through public AI gateways (Kilo AI first; GrexLabs or BlockRun when it is busy) solely to process and return the recipe structure. No account or key is involved. These providers may log what they receive, so leave personal details out of what you submit.
 - **Usage:** This data is processed transiently to generate your recipe response and is **not** used to train public models or build advertising profiles.
 
 ### D. Audio & Speech Synthesis (TTS)

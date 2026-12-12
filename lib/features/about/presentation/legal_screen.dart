@@ -42,8 +42,9 @@ enum LegalDocument {
               'from an idea, suggesting dishes from your ingredients and estimating nutrition. Only when you use '
               'one of them, what that feature needs is sent over an encrypted connection: the photo you scan, the '
               'recipe you import, your idea or ingredient list, or a recipe’s ingredients.',
-          'It goes to free, shared AI models run by third-party providers, reached through an AI gateway. Those '
-              'providers may log what they receive, so please leave personal details out of what you send.',
+          'It goes to free, shared AI models run by third-party providers, reached through public AI gateways '
+              '(Kilo first, then GrexLabs or BlockRun when it is busy). Those providers may log what they receive, '
+              'so please leave personal details out of what you send.',
         ],
       ),
       (
